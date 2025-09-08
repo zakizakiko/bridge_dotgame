@@ -284,40 +284,49 @@ class App:
             "N": [],
             "E": []
         }
-        # South（自分の手札）
+        # --- South（自分の手札） ---
         south_cards = [CardView(suit, rank, 0, 0, face_up=True, orientation="vertical")
                     for (suit, rank) in deck[0:13]]
-
-        # 並べ替え
-        south_cards = sort_hand(south_cards)
-
+        south_cards = sort_hand(south_cards)   # ← ソート
         # 横一列に配置
         start_x, y, gap = 20, H - CARD_H - 5, 4
         x = start_x
         for c in south_cards:
             c.x, c.y = x, y
             x += CARD_W + gap
-
         self.hands["S"] = south_cards
 
-        # West（相手）は裏
+        # --- West（相手）は裏 ---
+        west_cards = [CardView(suit, rank, 0, 0, face_up=False, orientation="horizontal")
+                    for (suit, rank) in deck[13:26]]
+        west_cards = sort_hand(west_cards)     # ← ソート
+        # 縦に配置
         start_x, start_y, gap = 10, 30, 0
-        for i, (suit, rank) in enumerate(deck[13:26]):
-            y = start_y + i * (CARD_H//2 )
-            self.hands["W"].append(CardView(suit, rank, start_x, y, face_up=False,orientation="horizontal"))
+        for i, c in enumerate(west_cards):
+            c.x = start_x
+            c.y = start_y + i * (CARD_H // 2)
+        self.hands["W"] = west_cards
 
-        # North（相手）は裏
+        # --- North（相手）は裏（ダミーになる可能性あり）---
+        north_cards = [CardView(suit, rank, 0, 0, face_up=False, orientation="vertical")
+                    for (suit, rank) in deck[26:39]]
+        north_cards = sort_hand(north_cards)   # ← ソート
         start_x, y, gap = 20, 5, 2
-        for i, (suit, rank) in enumerate(deck[26:39]):
-            x = start_x + i * (CARD_W + gap)
-            self.hands["N"].append(CardView(suit, rank, x, y, face_up=False,orientation="vertical"))
+        x = start_x
+        for c in north_cards:
+            c.x, c.y = x, y
+            x += CARD_W + gap
+        self.hands["N"] = north_cards
 
-        # East（相手）は裏
+        # --- East（相手）は裏 ---
+        east_cards = [CardView(suit, rank, 0, 0, face_up=False, orientation="horizontal")
+                    for (suit, rank) in deck[39:52]]
+        east_cards = sort_hand(east_cards)     # ← ソート
         start_x, start_y, gap = W - CARD_W - 40, 30, 4
-        for i, (suit, rank) in enumerate(deck[39:52]):
-            y = start_y + i * (CARD_H//2 )
-            self.hands["E"].append(CardView(suit, rank, start_x, y, face_up=False,orientation="horizontal"))
-
+        for i, c in enumerate(east_cards):
+            c.x = start_x
+            c.y = start_y + i * (CARD_H // 2)
+        self.hands["E"] = east_cards
         self.table_cards = []
         self.tricks = {"NS": 0, "EW": 0}
         self.log = []
@@ -408,6 +417,46 @@ class App:
         self.hands[player].remove(card)
         self.log.append(f"{player} played {card.rank}{card.suit}")
 
+    def relayout_dummy_ew_grid(self, player):
+        """
+        EW がダミーになったとき専用の並べ替え:
+        - 表(face_up=True)、縦向き(orientation='vertical')
+        - スートごとに横並び（4行：S, H, D, C）
+        - Wは左寄せ、Eは右寄せで綺麗に収める
+        """
+        assert player in ("E", "W")
+        hand = self.hands[player]
+        if not hand:
+            return
+
+        # スートでグループ化し、各行の中でランク順に並べる
+        groups = {s: [] for s in SUITS}  # SUITS = ["S","H","D","C"]
+        for c in hand:
+            groups[c.suit].append(c)
+        for s in SUITS:
+            groups[s] = sorted(groups[s], key=lambda c: RANK_ORDER[c.rank])  # A,K,...,2 の弱い順など
+
+        # 配置パラメータ（お好みで微調整可）
+        col_gap = 2
+        row_gap = 3
+        top_margin = 14
+        side_margin = 8
+
+        # 最大列数（いちばん枚数の多いスート）を取り、全体幅を計算
+        max_cols = max((len(v) for v in groups.values()), default=0)
+        total_w = max(0, max_cols * (CARD_W + col_gap) - col_gap)
+
+        # アンカー（左上）を決める：Wは左寄せ / Eは右寄せ
+        x0 = side_margin if player == "W" else (W - total_w - side_margin)
+        y0 = top_margin
+
+        # 実配置：行=スート、列=同スート内の順位
+        for row, suit in enumerate(SUITS):  # 行順：S, H, D, C
+            for i, c in enumerate(groups[suit]):
+                c.x = x0 + i * (CARD_W + col_gap)
+                c.y = y0 + row * (CARD_H + row_gap)
+                c.face_up = True
+                c.orientation = "vertical"
 
 
     def update(self):
@@ -421,8 +470,8 @@ class App:
         # --- 切り札ボタン：宣言者決定後、プレイ前（choose_trump）だけ有効 ---
         if self.phase == "choose_trump":
             # 宣言者が人間（S）の場合はクリックで設定
-            if self.declarer == "S" or "N":
-                if pyxel.btnp(pyxel.KEY_Q): 
+            if self.declarer == "S":
+                if pyxel.btnp(pyxel.KEY_SPACE): 
                     for btn in self.suit_buttons:
                         if btn.contains_mouse():
                             self.trump = None if btn.label == "NT" else btn.label
@@ -448,30 +497,30 @@ class App:
         # フェーズがchoose_trumpの間はカードを出させない
         if self.phase != "play":
             # ここではダミーと宣言者表示やガイド文だけ出して待機
-            if pyxel.btnp(pyxel.KEY_Q):
+            if pyxel.btnp(pyxel.KEY_SPACE):
                 pyxel.quit()
             return
 
         if not self.trick_complete:
             # Southのターン
             # South or Dummy(North) を人間が操作（South が declarer のとき）
+            # South or Dummy(North) を人間が操作（South が declarer のとき）
             is_human_turn = (self.turn_player == "S") or (self.declarer == "S" and self.turn_player == self.dummy)
 
             if is_human_turn and not self.trick_complete:
-                hand_key = self.turn_player  # "S" or "N"
+                hand_key = self.turn_player  # ← 今の手番のプレイヤー ("S" または "N")
                 if pyxel.btnp(pyxel.KEY_SPACE):
-                    for c in self.hands["S"]:
+                    for c in self.hands[hand_key]:                # ★ ここを "S" 固定にしない
                         if c.contains_mouse():
                             # フォロー強制（場にカードがある時）
                             if self.table_cards:
                                 lead_suit = self.table_cards[0][1]
-                                has_follow = any(cc.suit == lead_suit for cc in self.hands["S"])
+                                has_follow = any(cc.suit == lead_suit for cc in self.hands[hand_key])  # ★ hand_key を見る
                                 if has_follow and c.suit != lead_suit:
-                                    # リードスートを持ってるのに他スートを出そうとした → 無効
                                     self.log.append("You must follow suit.")
                                     break  # 何も出さない
                             # OKなら出す
-                            self.play_card("S", c)
+                            self.play_card(hand_key, c)           # ★ "S" 固定にしない
                             self.next_turn()
                             break
 
