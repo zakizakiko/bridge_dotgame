@@ -6,7 +6,7 @@ class APP:
   def __init__(self):
       pyxel.init(128, 128, title="pyxel")
       
-      pyxel.load('/Users/nana/game/bridge/charactor/test.pyxres')
+      pyxel.load('charactor/test.pyxres')
       
       pyxel.run(self.update, self.draw)
      

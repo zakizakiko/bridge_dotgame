@@ -240,7 +240,7 @@ class App:
     def __init__(self):
         pyxel.init(W, H, title="Bridge - Dealing")
         pyxel.mouse(True)
-        pyxel.load("/Users/nana/game/bridge/charactor/test.pyxres")
+        pyxel.load("charactor/test.pyxres")
 
         self.players = ["S", "W", "N", "E"]
         self.turn = 0
