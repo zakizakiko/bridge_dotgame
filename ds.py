@@ -1,7 +1,7 @@
 import pyxel
 import random
 
-W, H = 240, 180
+W, H = 280, 180
 
 # ====== カード設定 ======
 IMG_BANK   = 2             # 画像バンク（0/1/2のどれにあるか）
@@ -178,13 +178,13 @@ def decide_trick_winner(table_cards, trump=None):
 def play_card(self, player, card):
     # 場に出す位置を決める
     if player == "S":
-        pos = (W//2 - CARD_W//2, H//2 + 20)
+        pos = (W//2  , H//2 + 20)
     elif player == "N":
-        pos = (W//2 - CARD_W//2, H//2 - CARD_H - 20)
+        pos = (W//2  -20, H//2 - 20)
     elif player == "W":
-        pos = (W//2 - CARD_W - 20, H//2 - CARD_H//2)
+        pos = (W//2 -50  , H//2)
     else:  # E
-        pos = (W//2 + 20, H//2 - CARD_H//2)
+        pos = (W//2 + 35, H//2 - CARD_H//2)
 
     card.anim_to = pos
     card.face_up = True
@@ -322,7 +322,7 @@ class App:
         east_cards = [CardView(suit, rank, 0, 0, face_up=False, orientation="horizontal")
                     for (suit, rank) in deck[39:52]]
         east_cards = sort_hand(east_cards)     # ← ソート
-        start_x, start_y, gap = W - CARD_W - 40, 30, 4
+        start_x, start_y, gap = W - CARD_W - 100, 30, 4
         for i, c in enumerate(east_cards):
             c.x = start_x
             c.y = start_y + i * (CARD_H // 2)
@@ -353,43 +353,39 @@ class App:
         self.trick_number = 0  # 0始まりでカウント
         # …配札とSouthの整列など既存処理の直後…
         self.setup_minibridge()
-
-
-
+        self.hcp_start = {p: calc_hcp(self.hands[p]) for p in self.players}
         pyxel.run(self.update, self.draw)
     
     def setup_minibridge(self):
-        # それぞれのHCP
+        # HCP集計→宣言側判定
         hcp = {p: calc_hcp(self.hands[p]) for p in self.players}
-        hcp_NS = hcp["N"] + hcp["S"]
-        hcp_EW = hcp["E"] + hcp["W"]
+        decl_side = "NS" if (hcp["N"]+hcp["S"]) >= (hcp["E"]+hcp["W"]) else "EW"
 
-        # 宣言側（多い方）
-        decl_side = "NS" if hcp_NS >= hcp_EW else "EW"
-
-        # 宣言者・ダミー決定
+        # ディクレアラー/ダミー決定（常に人間=Southがプレイしたい前提）
         if decl_side == "NS":
-            # 人間を常に宣言者にしたい、との前提
-            self.declarer = "S"
-            self.dummy    = "N"
+            self.declarer, self.dummy = "S", "N"
         else:
-            # EW側でHCPが高い方を宣言者、相方がダミー
-            self.declarer = "E" if calc_hcp(self.hands["E"]) >= calc_hcp(self.hands["W"]) else "W"
-            self.dummy    = partner_of(self.declarer)
+            self.declarer = "E" if hcp["E"] >= hcp["W"] else "W"
+            self.dummy    = "W" if self.declarer == "E" else "E"
 
-        # 親（オープニングリード）は宣言者の左隣
+        # 親（オープニングリーダー）＝宣言者の左隣
         self.leader = left_of(self.declarer)
         self.turn   = self.players.index(self.leader)
         self.turn_player = self.players[self.turn]
 
-        # ダミーはこの時点で公開（ミニブリッジ仕様）
+        # ★ ダミーはここで即オープン（表・縦向き）
         for c in self.hands[self.dummy]:
             c.face_up = True
+            c.orientation = "vertical"
 
-        # フェーズ：トランプ選択が終わるまでプレイ開始しない
-        self.trump = None          # 既存の値があればそれを使ってもOK
+        # ★ EWがダミーのときは4行グリッドに再配置（見やすさUP）
+        if self.dummy in ("E", "W"):
+            self.relayout_dummy_ew_grid(self.dummy)  # 先に渡した関数
+
+        # フェーズ：まず切り札選択（人間ならボタン、AIなら自動）
+        self.trump = None
         self.phase = "choose_trump"
-        self.dummy_opened = True   # もう開いている
+        self.dummy_opened = True
         self.trick_number = 0
 
     
@@ -417,6 +413,29 @@ class App:
         self.hands[player].remove(card)
         self.log.append(f"{player} played {card.rank}{card.suit}")
 
+    def draw_hcp_mini(self, x=None, y=None):
+        # 小さいボックスに変更
+        box_w, box_h = 48, 36   # ← だいぶ小さくした
+        if x is None: x = W - box_w - 3
+        if y is None: y = 3
+
+        # 外枠
+        pyxel.rectb(x, y, box_w, box_h, 7)
+
+        # 中央点
+        cx = x + box_w // 2
+        cy = y + box_h // 2
+
+        # North（上）
+        pyxel.text(cx-7, y+1, f"N{self.hcp_start['N']}", 10)
+        # South（下）
+        pyxel.text(cx-7, y+box_h-7, f"S{self.hcp_start['S']}", 10)
+        # West（左）
+        pyxel.text(x+2, cy-3, f"W{self.hcp_start['W']}", 10)
+        # East（右）
+        pyxel.text(x+box_w-12, cy-3, f"E{self.hcp_start['E']}", 10)
+
+
     def relayout_dummy_ew_grid(self, player):
         """
         EW がダミーになったとき専用の並べ替え:
@@ -437,9 +456,9 @@ class App:
             groups[s] = sorted(groups[s], key=lambda c: RANK_ORDER[c.rank])  # A,K,...,2 の弱い順など
 
         # 配置パラメータ（お好みで微調整可）
-        col_gap = 2
+        col_gap = 1
         row_gap = 3
-        top_margin = 14
+        top_margin = 40
         side_margin = 8
 
         # 最大列数（いちばん枚数の多いスート）を取り、全体幅を計算
@@ -447,7 +466,7 @@ class App:
         total_w = max(0, max_cols * (CARD_W + col_gap) - col_gap)
 
         # アンカー（左上）を決める：Wは左寄せ / Eは右寄せ
-        x0 = side_margin if player == "W" else (W - total_w - side_margin)
+        x0 = side_margin if player == "W" else (W - total_w - side_margin -70)
         y0 = top_margin
 
         # 実配置：行=スート、列=同スート内の順位
@@ -590,20 +609,8 @@ class App:
         pyxel.text(W-60, 6, f"NS: {self.tricks['NS']}", 7)
         pyxel.text(W-60, 14, f"EW: {self.tricks['EW']}", 7)
         
-        for p in self.players:
-            h = calc_hcp(self.hands[p])
-            if p == "S":
-                pyxel.text(20, H - 30, f"HCP: {h}", 7)
-            elif p == "N":
-                pyxel.text(20, 10, f"HCP: {h}", 7)
-            elif p == "W":
-                pyxel.text(5, H//2, f"HCP: {h}", 7)
-            elif p == "E":
-                pyxel.text(W-40, H//2, f"HCP: {h}", 7)
+        self.draw_hcp_mini()
 
-        
-
-        
         '''
         # ログ表示
         y = 6
