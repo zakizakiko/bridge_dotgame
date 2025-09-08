@@ -45,8 +45,38 @@ SUIT_ORDER = {"S": 0, "H": 1, "D": 2, "C": 3}
 # ランク強さ（Aを一番左にしたいならこう）
 RANK_ORDER = {r: i for i, r in enumerate(["A","K","Q","J","T","9","8","7","6","5","4","3","2"])}
 HCP_VALUES = {"A":4, "K":3, "Q":2, "J":1}
-def calc_hcp(hand):
-    return sum(HCP_VALUES.get(c.rank, 0) for c in hand)
+
+def calc_hcp(cards):  # cards: List[CardView]
+    return sum(HCP_VALUES.get(c.rank, 0) for c in cards)
+
+def partner_of(p):
+    return {"S":"N", "N":"S", "E":"W", "W":"E"}[p]
+
+def side_of(p):
+    return "NS" if p in ("N","S") else "EW"
+
+def pick_declarer_and_dummy(decl_side, leader, hcp):
+    """
+    decl_side: "NS" or "EW"
+    leader:    "S","W","N","E"（オープニングリーダー）
+    hcp:       dict like {"S":xx, "W":.., "N":.., "E":..}
+    ルール（簡易）:
+      - 宣言側が NS なら South をディクレアラー、North をダミー
+      - 宣言側が EW なら、オープニングリーダーの相方をダミー、もう一方をディクレアラー
+        （リーダーが宣言側に居る場合は “相方がダミー／もう一方が宣言者”。居ない場合は HCP 高い方を宣言者）
+    """
+    if decl_side == "NS":
+        return "S", "N"  # 常に人間がプレイする形に固定
+
+    # decl_side == "EW"
+    cand = ["E", "W"]
+    if leader in cand:
+        dummy = partner_of(leader)
+        declarer = partner_of(dummy)
+    else:
+        declarer = max(cand, key=lambda p: hcp[p])  # HCP 高い方を宣言者
+        dummy = partner_of(declarer)
+    return declarer, dummy
 
 
 def sort_hand(cards):
@@ -282,6 +312,7 @@ class App:
         self.ai_delay = 0
         self.trick_complete = False
         self.winner = None
+        
 
         pyxel.run(self.update, self.draw)
     
